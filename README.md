@@ -1,78 +1,52 @@
 # vnextract
 
-Tools for turning a visual novel you own into training data:
+Tools for extracting a visual novel you own. One command writes any combination of three outputs:
 
-1. **Extract** the full scenario script from the game files into a normalized, story-ordered text
-   format (speakers, narration, choices, branches).
-2. **Convert** one character's scenes into a character-roleplay chat dataset (chat-format JSONL with
-   that character as the assistant) for fine-tuning Qwen or other small models, validated verbatim
-   against the script.
-3. **Voice**: link each voiced line to its context and on-screen sprite, measure tone of voice, label
-   emotion styles, and build a Style-Bert-VITS2 training folder.
+1. **Script** — the scenario as UTF-8 `.txt` files, one per chapter, in story order, plus `script.jsonl` and `stats.txt`.
+2. **Voice** — one character's voice clips, copied as the original Ogg from the voice archive, and a text listing of each voice id and line.
+3. **Sprites** — that character's body, face frames, full composites and contact sheets.
 
-The tools are standard-library Python 3.8+ (except the optional emotion model), read the game files
-only, and never modify them. The FAVORITE View Point (FVP) engine is supported for extraction; steps 2
-and 3 work for any engine once its script is in the normalized format.
+The tools are standard-library Python 3.8+. They read the game files only and never modify them. The FAVORITE View Point (FVP) engine is supported.
 
-This repository contains only the tools. Nothing from any game is included: no game files, extracted
-text, profiles, character configs, annotations, datasets, audio or sprites.
+This repository contains only the tools. Nothing from any game is included: no game files, extracted text, profiles, audio or sprites.
 
 ## Layout
 
 ```
 tools/
   fvp/                     FVP engine (FAVORITE View Point: one .hcb bytecode file + .bin archives)
-    fvp_hcb.py             .hcb bytecode → normalized script (driven by a per-game profile)
+    extract.py             --script, --voice and --sprites
+    fvp_hcb.py             .hcb bytecode → normalized script (extract.py --script runs this)
     fvp_archive.py         .bin archive index and hzc1/NVSG image decoding
-    extract_sprites.py     sprite bodies, face strips, composites and face contact sheets
-    voice_sprites.py       voiced line → context, sprite pose/outfit/face, style labels
-  voice/                   engine-independent voice tools (ffmpeg on PATH)
-    audio_features.py      loudness / pitch / intonation / rate per clip
-    voice_emotion.py       emotion2vec+ class scores per clip (needs numpy, torch, funasr)
-    label_sheet.py         labelling sheet: context + voice + face per line
-    category_review.py     review sheet for one style (optionally against another)
-    listen_clips.py        WAV clips + CSV sheet for a person to listen to and judge
-    build_sbv2.py          Style-Bert-VITS2 raw/<Style>/*.wav + esd.list from labelled lines
-  dataset/
-    character_dataset.py   normalized script + character config + annotations → chat JSONL
-    qwen35_validation.py   exact Qwen3.5 token counts for the validator
-    audit_context.py       full context-length audit with the official Qwen3.5 tokenizer
+    extract_sprites.py     sprite bodies, face strips, composites and contact sheets (extract.py --sprites runs this)
 ```
 
-Local-only folders (git-ignored; keep your own per-game material there or anywhere else):
-`games/<title>/` for profiles, character configs, annotations and notes, and `skills/` for Claude Code
-workflow skills. The Qwen3.5 tokenizer is not committed either: put `tokenizer.json`,
-`tokenizer_config.json`, `config.json` and `chat_template.jinja` from the `Qwen/Qwen3.5-9B` model
-repository into `tools/dataset/qwen35_9b_tokenizer/`, or pass `--tokenizer DIR`.
+Local-only folders (git-ignored): `games/<title>/` for profiles and notes, and `.claude/skills/` for workflow skills.
 
-Every tool prints its usage when run without arguments. Run Python with `-I`.
+`extract.py` prints its usage when run without a selection. Run Python with `-I`.
 
 ## Workflow
 
-Work from a folder next to the game, e.g. `<Game>\Extracted\` (the "project"). The tools write
-`script\` and `dataset\` there. `<vn>` is this repository.
+`<vn>` is this repository. `<game_dir>` is the folder that contains the `.hcb` and the `.bin` archives. `<profile.json>` is `games/<title>/fvp_profile.json`. `<out>` is the folder the command writes; it is not inside the game folder.
 
 ```
-# 1. script → Extracted\script\
-python -I <vn>\tools\fvp\fvp_hcb.py <profile.json> ..\<Name>.hcb script
-
-# 2. chat dataset → Extracted\dataset\<OUTPUT>
-python -I <vn>\tools\dataset\character_dataset.py --config <config.py> --project . plan    # worksheets for annotators
-python -I <vn>\tools\dataset\character_dataset.py --config <config.py> --project . build   # assemble + validate
-
-# 3. voice
-python -I <vn>\tools\fvp\extract_sprites.py <profile.json> .. sprites <char>
-python -I <vn>\tools\fvp\voice_sprites.py <profile.json> ..\<Name>.hcb dataset\voice --char <char> --emotions <emotions dir>
-python -I <vn>\tools\voice\audio_features.py dataset\voice\<char>_voice_sprites.jsonl ..\voice.bin dataset\voice\<char>_audio.tsv
-python -I <vn>\tools\voice\label_sheet.py <char> dataset\voice\label_sheets\batch_001.md --emotions <emotions dir> --unlabelled
-python -I <vn>\tools\voice\build_sbv2.py dataset\voice\<char>_voice_sprites.jsonl ..\voice.bin <SBV2>\Data\<Speaker> --speaker <Speaker>
+python -I <vn>\tools\fvp\extract.py <profile.json> <game_dir> <out> --script
+python -I <vn>\tools\fvp\extract.py <profile.json> <game_dir> <out> --voice --char 真紅
+python -I <vn>\tools\fvp\extract.py <profile.json> <game_dir> <out> --sprites --char 真紅
+python -I <vn>\tools\fvp\extract.py <profile.json> <game_dir> <out> --script --voice --sprites --char 真紅
 ```
+
+- `--script` does not need `--char`. It writes `<out>\script\`: one `NN_<area>.txt` per chapter, `stats.txt`, and `script.jsonl`.
+- `--voice` needs `--char` (the canonical speaker name). It writes `<out>\voice\<char>\<voice-id>.ogg` (the archive bytes, one file per distinct voice id) and `<out>\voice\<char>.tsv` with the header `voice`, `file`, `scene`, `text` (one row per voiced line, story order; the engine's outer 「」 stripped). A voice id that is not in the archive exits non-zero and writes no clips.
+- `--sprites` needs `--char`, the same name the sprite files use. It writes `<out>\sprites\<char>\{body,faces,full,sheets}\`.
+- Any combination of the three flags is valid. With none of them, or with `--voice` or `--sprites` and no `--char`, the command prints its usage and exits non-zero.
+- `--voice` needs `voice_archive` in the profile (the voice `.bin` filename). If that key is missing, the command exits non-zero.
 
 ## Normalized script format
 
 One UTF-8 file per chapter or route, `NN_<area>.txt`, named so that sorting gives story order, plus
 `script.jsonl` (one record per line, same order) and `stats.txt`. Line numbers in the `.txt` files are
-the reference for every annotation, so never re-extract in a way that shifts them.
+the stable reference for the script output, and a re-extract must not shift them.
 
 ```
 # <game title> — <chapter title>                   file header
@@ -102,7 +76,7 @@ reading the code around it.
 
 ```json
 {
-  "title": "<game title>", "hcb": "<Name>.hcb", "encoding": "cp932",
+  "title": "<game title>", "hcb": "<Name>.hcb", "voice_archive": "voice.bin", "encoding": "cp932",
   "functions": {
     "text": "0x…",        "wait": "0x…",         "name": "0x…",
     "choice_add": "0x…",  "choice_show": "0x…",  "bg_label": "0x…",
@@ -128,55 +102,12 @@ reading the code around it.
 | `functions.bg_label`, `bgm_play`, `bgm_stop` | background label function, BGM play and stop |
 | `globals.screen_flag`, `functions.screen` | the screen-clear helpers' flag global and fade function |
 | `chapters` | every chapter, route and inline-scene entry point; a debug chapter menu, if the game has one, lists them |
-| `sprites.*` | only for the sprite and voice tools: the sprite loader, its argument slots, hide and CG functions, sprite naming |
+| `sprites.*` | for `--sprites`: the sprite archive, loader, its argument slots, hide and CG functions, and sprite naming |
+| `voice_archive` | filename of the voice `.bin` in the game folder (for example `voice.bin`); `--voice` reads it |
+| `voice_digits` | optional, default 8: digits of the entry names in the voice archive, so that `voice=` matches them (9 in いろとりどりのヒカリ) |
 
-Check the result: the number printed at the end equals the number of text-function call sites, there
+Check the result: the `done <N>` line from the script step equals the number of text-function call sites, there
 are no U+FFFD characters, and `stats.txt` names every main character once under `[speaker functions]`.
-
-## Character config
-
-`character_dataset.py --config` loads a Python module. Required:
-
-| name | meaning |
-|---|---|
-| `TARGET` | the assistant character's canonical name (`char` field) |
-| `PROTAGONIST` | the default narrator, i.e. the user side |
-| `FIRST_PERSON` | the target's first-person pronoun; replaces the target's name when their narration moves into their turn |
-| `NARRATOR_PRONOUNS` | regex of the narrator's first-person pronouns, replaced by `narrator_name()` |
-| `OUTPUT` | output file name under `<project>/dataset/` |
-| `PERSONA` | persona card at the start of every system message |
-| `POV_SCENES` | scene ids told from the target's point of view (their narration becomes `<think>`) |
-| `route_of(stem)` | route name of a script file |
-| `narrator_name(stem, line)` | what the narrator's pronoun becomes in the target's narration |
-| `narration_desc(pov, narrator)` | the narration line of the scene header |
-| `route_context(doc, annotation)` | route note for the scene header, or None |
-| `MERGE_GROUPS`, `SPANS`, `BRANCH_SCENES`, `CONTEXT_FROM`, `PATH_CHOICE`, `TRIM_FILLER_END`, `POV_TRAILING_TO_RECAP`, `POV_BRACKET_KEEP`, `COND_NOTES`, `LOCATION_OVERRIDES` | segmentation fixes and overrides found by reading the script (may be empty) |
-
-Optional: `ROLE_KEY` (key of the target's lines in `annotations/narration_roles.json`, default
-`target`), `COND_GLOBAL` (choice global whose `== N` conditions are enumerated per value),
-`include_file(stem)`, `CUTAWAY_BG`, `UNKNOWN_PLATES`, `SKIP_DOCS`, `FILLER_END_OK`, `ANN_DIR`, and any
-tunable (`GAP_SPLIT`, `LEAD_CHARS`, `LEAD_MAX`, `PART_BUDGET`, `NARR_CONDENSE`, `NARR_EST`,
-`TOKEN_LIMIT`). Keep tunables fixed once annotation has started: document ids depend on them.
-
-Annotations (`annotations/*.json` next to the config) are written by people or agents from the
-worksheets that `plan` produces: per document `situation`, `recap`, `present`, `narrator`, `opening`,
-`location`, and edit keys (`drop`, `relabel`, `as_note`, `condense_ranges`, `insert_before/after`, …).
-
-## Voice labelling rules
-
-Each line's style is decided from three signals, never from the face alone:
-
-1. **Context**: the lines around it and the narration that describes how it was said.
-2. **Tone of voice**: listening wins (basis `L`); otherwise `audio_features.py` and `voice_emotion.py`
-   z-scores against the character's own median. They separate loud/high/wide from quiet/low/flat, and
-   nothing finer.
-3. **Face**: the sprite face on screen, as a hint only.
-
-Label a line only when context and voice agree. Put anything doubtful on a listen list
-(`listen_clips.py`) for a person to decide. Labels go to `<emotions>/<char>_labels.tsv` as
-`voice, style, basis, note[, intensity]`. Styles, ACT emotions and the Style-Bert-VITS2 folder each
-style trains under are in `<char>_styles.tsv`; faces in `<char>.tsv`; poses in `<char>_motions.tsv`.
-`build_sbv2.py` only takes clips of 2–12 s whose text has actual characters.
 
 ## License
 
