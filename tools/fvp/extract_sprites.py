@@ -35,17 +35,21 @@ def bgra_to_rgba(b):
     return a
 
 
-def write_png(path, w, h, rgba):
+def png_bytes(w, h, rgba):
     def chunk(t, d):
         c = struct.pack('>I', len(d)) + t + d
         return c + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
     stride = w * 4
     raw = b''.join(b'\0' + bytes(rgba[y * stride:(y + 1) * stride]) for y in range(h))
+    return (b'\x89PNG\r\n\x1a\n'
+            + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 6, 0, 0, 0))
+            + chunk(b'IDAT', zlib.compress(raw, 6))
+            + chunk(b'IEND', b''))
+
+
+def write_png(path, w, h, rgba):
     with open(path, 'wb') as f:
-        f.write(b'\x89PNG\r\n\x1a\n')
-        f.write(chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 6, 0, 0, 0)))
-        f.write(chunk(b'IDAT', zlib.compress(raw, 6)))
-        f.write(chunk(b'IEND', b''))
+        f.write(png_bytes(w, h, rgba))
 
 
 def blit(dst, dw, dh, src, sw, sh, x0, y0):
@@ -69,7 +73,7 @@ def blit(dst, dw, dh, src, sw, sh, x0, y0):
             da = dst[d + 3]
             oa = sa + da * (255 - sa) // 255
             for c in range(3):
-                dst[d + c] = (src[s + c] * sa + dst[d + c] * da * (255 - sa) // 255) // max(oa, 1)
+                dst[d + c] = min(255, (src[s + c] * sa + dst[d + c] * da * (255 - sa) // 255) // max(oa, 1))
             dst[d + 3] = oa
 
 

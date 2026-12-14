@@ -113,6 +113,7 @@ F_BG_LABEL = F_BGM_PLAY = F_BGM_STOP = F_SCREEN = None
 G_SPEAKER = G_CHOICE = G_SCREEN_FLAG = None
 CHAPTERS = []      # (function address, output file stem, title), in story order
 PROFILE = {}
+VOICE_FMT = '%08d'  # voice id as named in the voice archive; profile "voice_digits" (default 8)
 
 
 def _addr(v):
@@ -122,7 +123,7 @@ def _addr(v):
 def use_profile(path):
     """Load a per-game FVP profile and set the module constants from it.  Returns the profile dict."""
     global F_TEXT, F_WAIT, F_NAME, F_CHOICE_ADD, F_CHOICE_SHOW, F_BG_LABEL, F_BGM_PLAY, F_BGM_STOP
-    global F_SCREEN, G_SPEAKER, G_CHOICE, G_SCREEN_FLAG, CHAPTERS, PROFILE
+    global F_SCREEN, G_SPEAKER, G_CHOICE, G_SCREEN_FLAG, CHAPTERS, PROFILE, VOICE_FMT
     import json
     with open(path, encoding='utf-8') as f:
         prof = json.load(f)
@@ -133,6 +134,7 @@ def use_profile(path):
     F_SCREEN = _addr(fn['screen'])
     G_SPEAKER, G_CHOICE, G_SCREEN_FLAG = int(gl['speaker']), int(gl['choice']), int(gl['screen_flag'])
     CHAPTERS = [(_addr(a), stem, title) for a, stem, title in prof['chapters']]
+    VOICE_FMT = '%%0%dd' % int(prof.get('voice_digits', 8))
     PROFILE = prof
     return prof
 
@@ -329,7 +331,6 @@ class Extractor:
             self.canon[fa] = strip_name(r[0]) if r else '?'
         self.chapter_of = {fa: (fn, title) for fa, fn, title in CHAPTERS}
         self.screens = find_screens(h)
-        self.on_call = None   # optional hook(target, args, out) for calls the extractor does not know
 
     def speaker_name(self, fa, args):
         key = (fa, tuple(fmt_val(a) for a in args))
@@ -483,9 +484,6 @@ class Extractor:
                     if lines_since_scene:
                         new_scene('screen clear')
                     out.append(('comment', 'screen: %s' % self.screens[tgt]))
-                elif self.on_call is not None:
-                    # used by voice_sprites.py; may append extra records to out, which render() ignores
-                    self.on_call(tgt, args, out)
         for k in sorted(pending_end):
             for m in pending_end[k]:
                 out.append(('comment', m))
@@ -573,7 +571,7 @@ def render(recs, fn, title, fa, game_title='', source_name=''):
             if alt != disp and alt != canon:
                 meta.append('alt=%s' % alt)
             if voice is not None:
-                meta.append('voice=%08d' % voice)
+                meta.append('voice=' + VOICE_FMT % voice)
             L.append('【%s】%s%s' % (disp, t, ('  # ' + ' '.join(meta)) if meta else ''))
     return '\n'.join(L) + '\n'
 
