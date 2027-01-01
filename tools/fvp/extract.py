@@ -14,54 +14,12 @@ Any non-empty combination of --script, --voice and --sprites.  --script does not
 """
 import json
 import os
-import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-
-
-def parse_args(argv):
-    if len(argv) < 3:
-        sys.exit(__doc__)
-    prof_path, game_dir, out_dir = argv[:3]
-    script = voice = sprites = False
-    char = None
-    i = 3
-    while i < len(argv):
-        a = argv[i]
-        if a == '--script':
-            script = True
-        elif a == '--voice':
-            voice = True
-        elif a == '--sprites':
-            sprites = True
-        elif a == '--char' and i + 1 < len(argv):
-            char = argv[i + 1]
-            i += 1
-        else:
-            sys.exit(__doc__)
-        i += 1
-    if not (script or voice or sprites):
-        sys.exit(__doc__)
-    if (voice or sprites) and not char:
-        sys.exit(__doc__)
-    return prof_path, game_dir, out_dir, script, voice, sprites, char
-
-
-def run_py(script_name, args):
-    """Run a sibling tool in its own process so its sys.exit does not end this one."""
-    cmd = [sys.executable, '-I', os.path.join(HERE, script_name)] + list(args)
-    rc = subprocess.call(cmd)
-    if rc != 0:
-        sys.exit(rc)
-
-
-def speech_text(t):
-    """Drop the engine's outer 「」 when the line is wrapped in that pair."""
-    if len(t) >= 2 and t[0] == '「' and t[-1] == '」':
-        return t[1:-1]
-    return t
+sys.path.insert(0, os.path.join(HERE, '..', 'common'))
+from cli import parse_args, run_py, speech_text  # noqa: E402
 
 
 def extract_voice(prof_path, game_dir, out_dir, char, prof):
@@ -110,16 +68,16 @@ def extract_voice(prof_path, game_dir, out_dir, char, prof):
 
 
 def main():
-    prof_path, game_dir, out_dir, script, voice, sprites, char = parse_args(sys.argv[1:])
+    prof_path, game_dir, out_dir, script, voice, sprites, char = parse_args(sys.argv[1:], __doc__)
     with open(prof_path, encoding='utf-8') as f:
         prof = json.load(f)
     if script:
-        run_py('fvp_hcb.py', [prof_path, os.path.join(game_dir, prof['hcb']),
-                               os.path.join(out_dir, 'script')])
+        run_py(HERE, 'fvp_hcb.py', [prof_path, os.path.join(game_dir, prof['hcb']),
+                                     os.path.join(out_dir, 'script')])
     if voice:
         extract_voice(prof_path, game_dir, out_dir, char, prof)
     if sprites:
-        run_py('extract_sprites.py', [prof_path, game_dir, os.path.join(out_dir, 'sprites'), char])
+        run_py(HERE, 'extract_sprites.py', [prof_path, game_dir, os.path.join(out_dir, 'sprites'), char])
 
 
 if __name__ == '__main__':
